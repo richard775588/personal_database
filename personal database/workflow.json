@@ -63,7 +63,7 @@
           "conditions": [
             {
               "id": "is-add-command",
-              "leftValue": "={{ /^\\/add(@\\w+)?(\\s|$)/i.test($json.message.text) }}",
+              "leftValue": "={{ /^\\/add(@\\w+)?(?![A-Za-z0-9_])/i.test($json.message.text) }}",
               "rightValue": "",
               "operator": {"type": "boolean", "operation": "true", "singleValue": true}
             }
