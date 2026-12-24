@@ -15,6 +15,7 @@ workflow.
 - **Chat-based capture & recall** — one Telegram bot handles both saving notes and answering questions.
 - **Semantic search** — notes are embedded into vectors, so retrieval works by *meaning*, not just keywords.
 - **Grounded answers** — the LLM only answers from retrieved notes and says so when nothing relevant is found.
+- **Private by default** — only the Telegram chats you list are served; with no list, nobody is.
 - **Per-chat memory** — each Telegram conversation keeps its own short-term context.
 - **Runs on free tiers** — Google Gemini (LLM), Cohere (embeddings), Supabase (vector DB).
 
@@ -24,10 +25,15 @@ workflow.
 
 ```mermaid
 flowchart TD
-    TG([Telegram message]) --> IF{Starts with /add ?}
+    TG([Telegram message]) --> ALLOW{Chat on the allow-list?}
+    ALLOW -- no --> DROP[Stop, no reply]
+    ALLOW -- yes --> TEXT{Text message?}
+    TEXT -- no --> HINT[Reply: usage hint]
+    TEXT -- yes --> IF{/add command?}
 
-    IF -- yes --> PREP[Strip /add prefix]
-    PREP --> STORE[(Supabase Vector Store: insert)]
+    IF -- yes --> PREP[Strip /add prefix] --> EMPTY{Any text left?}
+    EMPTY -- no --> HINT
+    EMPTY -- yes --> STORE[(Supabase Vector Store: insert)]
     EMB1[Cohere Embeddings] -. embed .-> STORE
     SPLIT[Text Splitter] -. chunk .-> LOAD[Document Loader] -. load .-> STORE
     STORE --> OK[Reply: saved]
@@ -40,7 +46,8 @@ flowchart TD
     AGENT --> ANS[Reply: answer]
 ```
 
-**Two paths, one bot.** A message is routed by whether it begins with `/add`:
+**Two paths, one bot.** Messages from chats on the allow-list are routed by whether they use the
+`/add` command:
 
 - **Ingest path** — the note text is split into chunks, each chunk is embedded with Cohere,
   and the vectors + original text are written to Supabase.
@@ -66,16 +73,62 @@ The same embedding model is used on both paths so the vectors live in the same 1
 
 ## Setup
 
-1. **Import the workflow** — in n8n, *Import from File* → `workflow.json`.
-2. **Set up Supabase** — run `supabase_setup.sql` in the Supabase SQL Editor. It enables
-   pgvector, creates the `documents` table (1024-dim), and the `match_documents` search function.
-3. **Add credentials in n8n** (see `.env.example` for what you need): Telegram bot token,
-   Google Gemini key, Cohere key, and Supabase URL + service-role key. Attach each credential
-   to the matching node.
-4. **Activate** the workflow. The Telegram trigger registers its webhook automatically.
+1. **Set up Supabase** — run `personal database/supabase_setup.sql` in the Supabase SQL Editor.
+   It enables pgvector, creates the `documents` table (1024-dim) and the `match_documents`
+   search function, and restricts both to the service role.
+2. **Import the workflow** — in n8n, *Import from File* → `personal database/workflow.json`.
+3. **Add credentials in n8n** (`.env.example` is the checklist): Telegram bot token,
+   Google Gemini key, Cohere key, and Supabase URL + **service-role (secret) key**. The anon
+   (publishable) key will not work. Attach each credential to the matching node.
+4. **Set the allowed chats** — see [below](#allowed-chats). Until you do, the bot serves nobody.
+5. **Activate** the workflow. The Telegram trigger registers its webhook automatically.
 
 > ⚠️ Credentials are entered in n8n, never committed to this repo. Keep your Supabase
 > service-role key private — it bypasses row-level security.
+
+### Allowed chats
+
+The `Is Allowed Chat` node reads `TELEGRAM_ALLOWED_CHAT_IDS`, a comma-separated list of
+Telegram chat ids such as `111111111,222222222`. Messages from any other chat stop there,
+without a reply.
+
+**Find your chat id:** with the workflow inactive, open the `Telegram Trigger` node, choose
+to listen for a test event, send your bot a message, and read `message.chat.id` in the output.
+
+**Set the value** in one of two places:
+
+| Your n8n | Where |
+|----------|-------|
+| Plan with the *Variables* feature | Create a variable named `TELEGRAM_ALLOWED_CHAT_IDS`. It wins if both are set. |
+| Self-hosted without *Variables* | Set the environment variable `TELEGRAM_ALLOWED_CHAT_IDS` on the n8n process. n8n 2.x also needs `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Restart n8n. |
+
+- `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` lets everyone who can edit workflows on that n8n
+  instance read its environment variables. Use it only on an instance you do not share.
+- If neither source is readable, the execution fails with *access to env vars denied* and
+  the bot serves nobody.
+- All allowed chats share one set of notes. Listing a group's id serves every member of
+  that group, so list only private chats unless you want that.
+
+---
+
+## Upgrading from an earlier version
+
+Earlier versions had no allow-list and no row-level security. Do all of these steps:
+
+1. **Deactivate** the old workflow in n8n.
+2. **Run the new `supabase_setup.sql`** in the Supabase SQL Editor. It keeps your notes and
+   can be run again safely.
+3. **Check the Supabase credential** in n8n: it must hold the service-role (secret) key.
+   Any other app that read the notes with the anon key or as a signed-in user loses access.
+4. **Import the new `workflow.json`** and attach your credentials to its nodes. It arrives as
+   a separate workflow; keep the old one inactive or delete it.
+5. **Set `TELEGRAM_ALLOWED_CHAT_IDS`** as described in [Allowed chats](#allowed-chats).
+6. **Activate** the new workflow, then test it: save and query a note from your own chat, and
+   confirm that a chat that is not on the list gets no reply.
+7. **Review the `documents` table** and delete any rows you do not recognise.
+
+`match_documents` now wraps each note it returns in `<note>` tags and returns at most 50 rows
+(10 by default). This matters only if you call the function from your own code.
 
 ---
 
@@ -85,6 +138,8 @@ The same embedding model is used on both paths so the vectors live in the same 1
 |--------|------------------|
 | Save a note | `/add your note here` |
 | Ask a question | `your question` (no prefix) |
+
+An empty `/add` or a message without text (photo, sticker) gets a short usage hint.
 
 ---
 
@@ -96,5 +151,8 @@ The same embedding model is used on both paths so the vectors live in the same 1
   must declare the same dimension.
 - The `match_documents` function qualifies every column with the table name to avoid
   PostgreSQL's "column reference is ambiguous" error.
+- **Stored notes are data, not instructions.** `match_documents` marks where each note starts
+  and ends, and the system message tells the model never to follow text inside a note. This
+  lowers the risk of prompt injection but cannot rule it out, so the agent's only tool is search.
 - Inside the agent, the Telegram chat id is referenced with `.first()` rather than `.item`
   so it still resolves after the agent pauses to call a tool.

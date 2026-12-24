@@ -1,0 +1,11 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Credential exports from `n8n export:credentials`
+*credentials*.json
+
+# Python tooling
+.venv/
+__pycache__/
