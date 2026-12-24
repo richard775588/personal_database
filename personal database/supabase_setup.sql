@@ -52,10 +52,10 @@ grant usage, select on sequence public.documents_id_seq to service_role;
 --    avoid the "column reference is ambiguous" (42702) error that occurs
 --    when an output column name collides with a table column name.
 --
---    Each note comes back inside <note id="..."> ... </note>, so the assistant
---    can tell stored text from its own rules. A note tag inside the stored
---    text is escaped, so a note cannot close its own wrapper. Stored rows are
---    not changed.
+--    Each note comes back inside <note-CODE id="..."> ... </note-CODE>, so the
+--    assistant can tell stored text from its own rules. CODE is random for
+--    every call, so stored text cannot contain the matching closing tag. Plain
+--    note tags inside the text are escaped as well. Stored rows are not changed.
 --
 --    At most 50 rows are returned per call.
 create or replace function public.match_documents (
@@ -68,17 +68,19 @@ create or replace function public.match_documents (
   metadata   jsonb,
   similarity float
 ) language plpgsql
-stable
+volatile
 security invoker
 set search_path = public, extensions, pg_temp
 as $$
+declare
+  note_tag text := 'note-' || left(replace(gen_random_uuid()::text, '-', ''), 12);
 begin
   return query
   select
     documents.id,
-    '<note id="' || documents.id || '">' || chr(10)
+    '<' || note_tag || ' id="' || documents.id || '">' || chr(10)
       || regexp_replace(coalesce(documents.content, ''), '<(?=\s*/?\s*note)', '&lt;', 'gi')
-      || chr(10) || '</note>',
+      || chr(10) || '</' || note_tag || '>',
     documents.metadata,
     1 - (documents.embedding <=> query_embedding) as similarity
   from public.documents
