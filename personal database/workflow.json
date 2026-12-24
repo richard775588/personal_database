@@ -21,7 +21,7 @@
           "conditions": [
             {
               "id": "is-allowed-chat",
-              "leftValue": "={{ String($vars.TELEGRAM_ALLOWED_CHAT_IDS ?? $env.TELEGRAM_ALLOWED_CHAT_IDS ?? \"\").split(\",\").map(id => id.trim()).filter(id => id !== \"\").includes(String($json.message?.chat?.id ?? \"\")) }}",
+              "leftValue": "={{ [$json.message?.chat?.id, $json.message?.from?.id].every(id => String($vars.TELEGRAM_ALLOWED_CHAT_IDS ?? $env.TELEGRAM_ALLOWED_CHAT_IDS ?? \"\").split(\",\").map(v => v.trim()).filter(v => v !== \"\").includes(String(id ?? \"\"))) }}",
               "rightValue": "",
               "operator": {"type": "boolean", "operation": "true", "singleValue": true}
             }
