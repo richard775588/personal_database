@@ -99,7 +99,8 @@ list. Everything else stops there, without a reply.
 
 **Find the ids:** with the workflow inactive, open the `Telegram Trigger` node, choose to
 listen for a test event, send your bot a message, and read `message.chat.id` and
-`message.from.id` in the output.
+`message.from.id` in the output. For a group id, send `/add@your_bot test` in the group: an
+ordinary group message may never reach the bot (see [Using the bot in a group](#using-the-bot-in-a-group)).
 
 **Set the value** where your n8n allows it:
 
@@ -150,6 +151,21 @@ at most 50 rows (10 by default). This matters only if you call the function from
 
 The space after `/add` is optional before Chinese text: `/add買牛奶` works.
 An empty `/add` or a message without text (photo, sticker) gets a short usage hint.
+
+### Using the bot in a group
+
+Telegram turns on [privacy mode](https://core.telegram.org/bots/features#privacy-mode) for bots
+by default. Unless the bot is a group admin, it then does not receive ordinary group messages,
+so a plain question gets no answer. Private chats are not affected. In a group:
+
+- **Save a note:** `/add@your_bot your note here`. A plain `/add` is only sure to arrive if the
+  bot was the last bot to post in the group.
+- **Ask a question:** reply to one of the bot's messages.
+
+To ask without replying, turn privacy mode off with `/setprivacy` in @BotFather, then remove the
+bot from the group and add it again. The bot then receives every group message, and it answers
+every text a listed member sends there, not only questions meant for it. Making the bot a group
+admin has the same effect.
 
 ---
 
