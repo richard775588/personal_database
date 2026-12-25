@@ -125,7 +125,10 @@ ordinary group message may never reach the bot (see [Using the bot in a group](#
 
 Earlier versions had no allow-list and no row-level security. Do all of these steps:
 
-1. **Deactivate** the old workflow in n8n (n8n 2.x: **Unpublish**).
+1. **Deactivate** the old workflow in n8n (n8n 2.x: **Unpublish**) before you publish the new
+   one. If you unpublish the old one afterwards, n8n removes the bot's webhook and the new
+   workflow receives nothing: unpublish the new one and publish it again. Messages sent to the
+   bot during the upgrade are dropped.
 2. **Run the new `supabase_setup.sql`** in the Supabase SQL Editor. It keeps your notes and
    can be run again safely.
 3. **Check the Supabase credential** in n8n: it must hold the service-role (secret) key.
@@ -135,7 +138,8 @@ Earlier versions had no allow-list and no row-level security. Do all of these st
 5. **Set `TELEGRAM_ALLOWED_CHAT_IDS`** as described in [Allowed chats](#allowed-chats).
 6. **Activate** the new workflow (n8n 2.x: **Publish**), then test it: save and query a note
    from your own chat, and confirm that an account that is not on the list gets no reply.
-7. **Review the `documents` table** and delete any rows you do not recognise.
+7. **Review the `documents` table** and delete any rows you do not recognise. If you delete
+   any, restart n8n (see [Deleting notes](#deleting-notes)).
 
 `match_documents` now wraps each note it returns in tags with a random code and returns
 at most 50 rows (10 by default). This matters only if you call the function from your own code.
@@ -166,6 +170,48 @@ To ask without replying, turn privacy mode off with `/setprivacy` in @BotFather,
 bot from the group and add it again. The bot then receives every group message, and it answers
 every text a listed member sends there, not only questions meant for it. Making the bot a group
 admin has the same effect.
+
+### Deleting notes
+
+After you delete rows from the `documents` table, restart n8n. The chat memory keeps the last
+10 exchanges, including earlier search results, so the text of a deleted note can still be sent
+to Gemini. The memory is held in n8n's working memory, so a restart should clear it, but this
+was not tested.
+
+---
+
+## When the bot does not answer
+
+Look in *Executions* in n8n first. The bot does not report errors in the chat:
+
+- **No reply:** Gemini failed, or Cohere or Supabase failed while saving a note. The note was
+  not confirmed as saved.
+- **No reply, but the note is saved:** Telegram refused the confirmation or could not be reached.
+- **An answer that says nothing was found:** this can also mean that the Supabase key is wrong.
+- **No execution at all:** if you unpublished an old workflow for the same bot, see step 1 of
+  [Upgrading](#upgrading-from-an-earlier-version). In a group, see
+  [Using the bot in a group](#using-the-bot-in-a-group).
+
+n8n keeps every run by default, so the text of refused messages also stays in *Executions*
+until n8n prunes it.
+
+---
+
+## Known limits
+
+- A note longer than 1,000 characters is split into parts, and the bot confirms it once per part.
+- Replies are sent as Markdown, so Telegram may refuse a reply that contains a single `_` or `*` (not proven).
+
+---
+
+## What was tested
+
+The workflow ran in n8n 2.49.9 on Node 24 with local stand-ins for Telegram, Gemini, Cohere and
+Supabase. It was never connected to the real services. The list of allowed ids was read from the
+environment and from ids typed into the node; the n8n variable was not tested.
+
+So finish your own setup with this test: save and query a note from your own chat, then write
+from an account that is not on the list and confirm that it gets no reply.
 
 ---
 
